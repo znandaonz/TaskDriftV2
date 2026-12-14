@@ -1,0 +1,6 @@
+{
+  "name": "Drift Tasks",
+  "description": "A calm task tracker with projects, subtasks, recurring schedules, notes, and calendar views.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
