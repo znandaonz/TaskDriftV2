@@ -6,8 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    // Must match the GitHub repo name so assets load from /taskdrift/ on GitHub Pages.
-  base: process.env.VITE_BASE_PATH || '/TaskDriftV2/',
+    // Must match the GitHub repo name so assets load from /TaskDriftV2/ on GitHub Pages.
+    base: process.env.VITE_BASE_PATH || '/TaskDriftV2/',
     plugins: [
       react(),
       tailwindcss(),

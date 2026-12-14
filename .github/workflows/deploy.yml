@@ -19,12 +19,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      # No package-lock.json in this repo (bun.lock only), so use npm install.
       - run: npm install
+
+      # Default build = browser-only mode (localStorage), no backend needed.
+      # To use a hosted FastAPI backend instead, add VITE_API_URL here.
       - run: npm run build
+
+      # SPA fallback so deep links don't 404 on GitHub Pages
       - run: cp dist/index.html dist/404.html
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
