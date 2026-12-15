@@ -47,6 +47,7 @@ export function useTasks() {
   const listsRef = useRef(lists);
   listsRef.current = lists;
   const completionKeysRef = useRef(new Map<number, string>());
+  const loadRequestRef = useRef(0);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -65,6 +66,7 @@ export function useTasks() {
   );
 
   const loadAll = useCallback(async () => {
+    const requestId = ++loadRequestRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -72,13 +74,15 @@ export function useTasks() {
         api.getTasks(),
         api.getLists(),
       ]);
+      if (requestId !== loadRequestRef.current) return;
       setTasks(fetchedTasks);
       setLists(recalcListCounts(fetchedLists, fetchedTasks));
     } catch (err) {
+      if (requestId !== loadRequestRef.current) return;
       const message = err instanceof Error ? err.message : "Could not load tasks";
       setError(message);
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestRef.current) setLoading(false);
     }
   }, []);
 
