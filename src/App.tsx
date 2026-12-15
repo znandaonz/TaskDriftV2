@@ -11,6 +11,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Settings,
   Sparkles,
   Sun,
   X,
@@ -19,6 +20,7 @@ import { CalendarView } from "./components/CalendarView";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SkeletonList } from "./components/SkeletonList";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { TaskComposer } from "./components/TaskComposer";
 import { TaskItem } from "./components/TaskItem";
 import { ToastStack } from "./components/ToastStack";
@@ -81,6 +83,7 @@ export default function App() {
     error,
     toasts,
     dismissToast,
+    pushToast,
     reload,
     createTask,
     updateTask,
@@ -103,6 +106,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [listToDelete, setListToDelete] = useState<TaskList | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     const handleStorageWarning = (event: Event) => {
@@ -606,6 +610,17 @@ export default function App() {
                   )}
                 </div>
 
+                {STORAGE_MODE === "local" && (
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-label="Open settings"
+                    className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                  >
+                    <Settings className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setDarkMode((d) => !d)}
@@ -667,6 +682,19 @@ export default function App() {
             )}
           </main>
         </div>
+
+        <SettingsDialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          localMode={STORAGE_MODE === "local"}
+          onImported={(summary) => {
+            void reload();
+            pushToast({
+              message: `Imported ${summary.taskCount} tasks from ${summary.listCount} lists.`,
+              tone: "success",
+            });
+          }}
+        />
 
         <ConfirmDialog
           open={listToDelete !== null}

@@ -765,6 +765,11 @@ function listsOut(store: Store): TaskList[] {
 /* ---------- public API (same shape as the remote client) ---------- */
 
 export const localApi = {
+  exportDataJson: (): string => exportDataJson(),
+  exportData: (): string => exportDataJson(),
+  parseExportJson: (json: string): ParsedExport => parseExportJson(json),
+  applyImportedStore: (store: Store): void => applyImportedStore(store),
+
   getTasks(params?: { list_id?: string; tag?: string; done?: boolean; q?: string }): Promise<Task[]> {
     return withStore((store) => {
       let tasks = [...store.tasks];
