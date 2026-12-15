@@ -1023,10 +1023,30 @@ export const localApi = {
 
   reorderTasks(order: number[]): Promise<Task[]> {
     return withStore((store) => {
-      assertCompleteOrder(order, store.tasks.map((t) => t.id), "existing task");
-      order.forEach((id, index) => {
+      if (order.length === 0) {
+        throw new ApiError("order must contain at least one task ID", 400);
+      }
+      if (new Set(order).size !== order.length) {
+        throw new ApiError("order must contain unique task IDs", 400);
+      }
+      const existingIds = store.tasks.map((task) => task.id);
+      const unknown = order.filter((id) => !existingIds.includes(id));
+      if (unknown.length > 0) {
+        throw new ApiError(`Unknown task IDs: ${unknown.join(", ")}`, 400);
+      }
+
+      const selected = new Set(order);
+      const remaining = existingIds.filter((id) => !selected.has(id));
+      const insertAt = existingIds.indexOf(order[0]);
+      const orderedIds = [
+        ...remaining.slice(0, insertAt),
+        ...order,
+        ...remaining.slice(insertAt),
+      ];
+      orderedIds.forEach((id, index) => {
         findTask(store, id).position = index;
       });
+
       return [...store.tasks]
         .sort((a, b) => a.position - b.position || a.id - b.id)
         .map((t) => toTask(t));
