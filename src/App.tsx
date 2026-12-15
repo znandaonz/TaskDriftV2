@@ -215,10 +215,43 @@ export default function App() {
     }
   }, [selection, selectedListObj]);
 
-  const todayDateIso = useMemo(
-    () => toUtcNoonIsoFromDateInput(format(new Date(), "yyyy-MM-dd")),
-    [],
+  const [todayDateIso, setTodayDateIso] = useState(() =>
+    toUtcNoonIsoFromDateInput(format(new Date(), "yyyy-MM-dd")),
   );
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = toUtcNoonIsoFromDateInput(format(new Date(), "yyyy-MM-dd"));
+      setTodayDateIso((current) => (current === next ? current : next));
+    };
+
+    syncToday();
+    window.addEventListener("focus", syncToday);
+    window.addEventListener("pageshow", syncToday);
+    document.addEventListener("visibilitychange", syncToday);
+
+    let midnightTimer: number | undefined;
+    const scheduleMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+      midnightTimer = window.setTimeout(() => {
+        syncToday();
+        scheduleMidnight();
+      }, Math.max(0, nextMidnight.getTime() - now.getTime()));
+    };
+    scheduleMidnight();
+
+    // Fallback for throttled background timers/clock changes.
+    const interval = window.setInterval(syncToday, 60_000);
+
+    return () => {
+      window.removeEventListener("focus", syncToday);
+      window.removeEventListener("pageshow", syncToday);
+      document.removeEventListener("visibilitychange", syncToday);
+      if (midnightTimer !== undefined) window.clearTimeout(midnightTimer);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const defaultComposerListId = selection.kind === "list" ? selection.listId : null;
   const defaultComposerDueDate =
