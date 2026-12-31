@@ -2,6 +2,8 @@
 
 A calm, thoughtful task tracker with a React + Vite + Framer Motion frontend and a FastAPI + SQLAlchemy 2 + Alembic backend.
 
+Live demo: [https://znandaonz.github.io/TaskDriftV2/](https://znandaonz.github.io/TaskDriftV2/)
+
 ## Features
 
 - **Subtasks & Checklists**: Expandable checklists with animated progress bars, inline editing, drag-and-drop + keyboard reordering, and optional completion prompts.
@@ -9,6 +11,8 @@ A calm, thoughtful task tracker with a React + Vite + Framer Motion frontend and
 - **Undo & Restore**: Deleting a task is undoable with a true snapshot restore (original IDs/order/subtasks) and no duplicate recurrence. Completion is idempotent via `Idempotency-Key`.
 - **Notes**: Auto-growing task notes with debounced autosave, explicit saving/saved/failed state, retry, and flush on blur/collapse/unmount.
 - **Projects / Lists & Tags**: Color-coded lists (validated hex colors) with Inbox fallback on deletion, case-insensitive normalized tags with autocomplete, and live search across titles and notes.
+- **Priorities & Sorting**: Set `high`, `medium`, `low`, or `none` (default) when creating or editing a task, with a labelled marker on the task. Sort tasks by manual order, due date, or priority (tasks with no due date go last); manual drag/keyboard reordering is off while sorted.
+- **Move to List by Dragging**: On desktop, drag a task onto a sidebar list or Inbox to move it (dropping on the same list does nothing). On mobile or when the sidebar is closed, use the task's list dropdown.
 - **Smart & Calendar Views**: Local-timezone **Today**, **Upcoming (7 days)**, **Overdue**, **All**, **Completed**, and an interactive **Calendar** month grid with drag-to-reschedule on desktop.
 - **Remote Hardening**: Optional API token, readiness check, request body limit, optional rate limit, pagination, and JSON export.
 
@@ -52,11 +56,11 @@ alembic upgrade head
 ```sh
 npm install
 npm run lint
-npm test                 # Vitest: localApi recurrence/restore contracts
-pytest                   # API tests + Alembic migration/upgrade/downgrade tests
+npm test                 # Vitest: localApi recurrence/restore/priority contracts, sorting, drag-to-list and UI storage safety
+pytest                   # API tests (including priorities) + Alembic migration/upgrade/downgrade tests
 ```
 
-`pytest` includes `tests/test_migrations.py`, which verifies fresh upgrades/downgrades and the legacy comma-tag migration path.
+`pytest` includes `tests/test_migrations.py`, which verifies fresh upgrades/downgrades, the legacy comma-tag migration path, and the task priority column default.
 
 ## Frontend (React + Vite)
 
@@ -104,8 +108,8 @@ tasks are stored in `localStorage`, so GitHub Pages is all you need.
 
 1. Repo Settings → Pages → Source: **GitHub Actions**.
 2. Push to `main`; `.github/workflows/deploy.yml` builds and publishes.
-3. `base` in `vite.config.ts` must match the repo name (`/taskdrift/`).
-4. Site URL: `https://znandaonz.github.io/taskdrift/`
+3. `base` in `vite.config.ts` must match the repo name (`/TaskDriftV2/`).
+4. Site URL: `https://znandaonz.github.io/TaskDriftV2/`
 
 Data is per browser/device. Clearing site data clears your tasks. For durable copies, use the remote `/export` endpoint or database backups; local-only mode has no automatic cloud backup.
 
