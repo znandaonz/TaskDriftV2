@@ -2,7 +2,7 @@ from typing import Optional
 
 import models
 import schemas
-from models import RecurrenceType
+from models import PriorityType, RecurrenceType
 
 
 def compute_subtask_progress(task: models.Task) -> tuple[int, int]:
@@ -35,6 +35,7 @@ def task_to_out(
         series_id=task.series_id,
         recurrence_anchor=task.recurrence_anchor,
         recurrence_index=task.recurrence_index or 0,
+        priority=PriorityType(task.priority or PriorityType.none.value),
         subtasks=[schemas.SubtaskOut.model_validate(s) for s in sorted_subtasks],
         subtask_total=total,
         subtask_done=done_count,

@@ -5,6 +5,7 @@
  */
 import { ApiError } from "./errors";
 import type {
+  PriorityType,
   RecurrenceType,
   Subtask,
   TagItem,
@@ -20,6 +21,7 @@ const STORAGE_SCHEMA_VERSION = 2;
 const STORAGE_BACKUP_PREFIX = "drift:data:v1:corrupt:";
 export const STORAGE_WARNING_EVENT = "drift:storage-warning";
 const RECURRENCES: RecurrenceType[] = ["none", "daily", "weekly", "monthly"];
+const PRIORITIES: PriorityType[] = ["none", "high", "medium", "low"];
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 type StoredTask = Omit<Task, "subtask_total" | "subtask_done" | "next_occurrence">;
@@ -169,6 +171,12 @@ function cleanRecurrence(value: RecurrenceType | undefined): RecurrenceType {
   return value;
 }
 
+function cleanPriority(value: PriorityType | undefined): PriorityType {
+  if (value === undefined) return "none";
+  if (!PRIORITIES.includes(value)) throw new ApiError("Invalid priority", 422);
+  return value;
+}
+
 function normalizeTags(tags: string[] | string | undefined | null): string[] {
   const items = Array.isArray(tags) ? tags : typeof tags === "string" ? tags.split(",") : [];
   const seen = new Set<string>();
@@ -192,6 +200,7 @@ function seed(): Store {
     notes: null as string | null,
     recurrence: "none" as RecurrenceType,
     recurrence_interval: 1,
+    priority: "none" as PriorityType,
     subtasks: [] as Subtask[],
   };
   return {
@@ -408,6 +417,9 @@ function normalizeTask(raw: unknown): StoredTask {
     Number.isInteger(raw.recurrence_index) && (raw.recurrence_index as number) >= 0
       ? (raw.recurrence_index as number)
       : 0;
+  const priority = PRIORITIES.includes(raw.priority as PriorityType)
+    ? (raw.priority as PriorityType)
+    : "none";
 
   let normalizedSeriesId = seriesId;
   let normalizedAnchor = anchor;
@@ -418,7 +430,7 @@ function normalizeTask(raw: unknown): StoredTask {
     normalizedIndex = 0;
   } else {
     if (!normalizedSeriesId) normalizedSeriesId = newSeriesId();
-    if (!normalizedAnchor) normalizedAnchor = dueDate ?? utcNoon(0);
+    if (!normalizedAnchor && dueDate) normalizedAnchor = dueDate;
   }
 
   return {
@@ -436,6 +448,7 @@ function normalizeTask(raw: unknown): StoredTask {
     series_id: normalizedSeriesId,
     recurrence_anchor: normalizedAnchor,
     recurrence_index: normalizedIndex,
+    priority,
     subtasks,
   };
 }
@@ -722,6 +735,7 @@ function toTask(task: StoredTask, next?: StoredTask | null): Task {
   const subtasks = [...task.subtasks].sort((a, b) => a.position - b.position || a.id - b.id);
   return {
     ...task,
+    recurrence_anchor: task.recurrence_anchor ?? null,
     tags: [...new Set(task.tags)].sort(),
     subtasks,
     subtask_total: subtasks.length,
@@ -819,11 +833,14 @@ export const localApi = {
         list_id: payload.list_id ?? null,
         recurrence: cleanRecurrence(payload.recurrence),
         recurrence_interval: cleanInterval(payload.recurrence_interval),
+        priority: cleanPriority(payload.priority),
         subtasks: [],
       };
       if (task.recurrence !== "none") {
         task.series_id = newSeriesId();
-        task.recurrence_anchor = task.due_date ?? utcNoon(0);
+        if (task.due_date) {
+          task.recurrence_anchor = task.due_date;
+        }
         task.recurrence_index = 0;
       }
       store.tasks.push(task);
@@ -835,6 +852,7 @@ export const localApi = {
     return withStore((store) => {
       const task = findTask(store, taskId);
       const wasDone = task.done;
+      const oldDueDate = task.due_date;
 
       if (patch.title !== undefined) task.title = cleanText(patch.title, "Title", 200);
       if (patch.done !== undefined) task.done = patch.done;
@@ -855,13 +873,20 @@ export const localApi = {
       if (patch.recurrence_interval !== undefined) {
         task.recurrence_interval = cleanInterval(patch.recurrence_interval);
       }
+      if (patch.priority !== undefined) task.priority = cleanPriority(patch.priority);
       if (patch.tags !== undefined) task.tags = normalizeTags(patch.tags);
 
-      const ruleChanged =
-        patch.due_date !== undefined ||
-        patch.clear_due_date !== undefined ||
-        patch.recurrence !== undefined ||
-        patch.recurrence_interval !== undefined;
+      const dueChanged = patch.due_date != null && task.due_date !== oldDueDate;
+      const hasOpenSuccessor =
+        dueChanged &&
+        task.recurrence !== "none" &&
+        store.tasks.some(
+          (row) =>
+            row.id !== task.id &&
+            row.series_id === task.series_id &&
+            (row.recurrence_index ?? 0) > (task.recurrence_index ?? 0) &&
+            !row.done,
+        );
 
       let next: StoredTask | null = null;
       if (task.recurrence !== "none") {
@@ -869,15 +894,19 @@ export const localApi = {
           task.series_id = newSeriesId();
           task.recurrence_index = 0;
         }
-        if (task.recurrence_anchor == null) {
-          task.recurrence_anchor = task.due_date ?? utcNoon(0);
+        if (task.recurrence_anchor == null && task.due_date != null) {
+          task.recurrence_anchor = task.due_date;
         }
-        if (!task.done && ruleChanged && patch.due_date != null) {
+        if (!task.done && dueChanged && !hasOpenSuccessor) {
           task.recurrence_anchor = task.due_date;
           task.recurrence_index = 0;
         }
 
         if (!wasDone && task.done) {
+          if (task.recurrence_anchor == null) {
+            task.recurrence_anchor = utcNoon(0);
+            task.recurrence_index = 0;
+          }
           const nextIndex = (task.recurrence_index ?? 0) + 1;
           next =
             store.tasks.find(
@@ -909,6 +938,7 @@ export const localApi = {
               series_id: task.series_id,
               recurrence_anchor: task.recurrence_anchor,
               recurrence_index: nextIndex,
+              priority: task.priority,
               subtasks: [],
             };
             const nextIdValue = next.id;
@@ -932,6 +962,7 @@ export const localApi = {
           if ((row.recurrence_index ?? 0) <= currentIndex) continue;
           row.recurrence = task.recurrence;
           row.recurrence_interval = task.recurrence_interval || 1;
+          row.recurrence_anchor = anchor;
           row.due_date = occurrenceDueDate(
             anchor,
             task.recurrence,
@@ -971,6 +1002,7 @@ export const localApi = {
           (existing.series_id ?? null) === (payload.series_id ?? null) &&
           (existing.recurrence_anchor ?? null) === (payload.recurrence_anchor ?? null) &&
           (existing.recurrence_index ?? 0) === payload.recurrence_index &&
+          existing.priority === (payload.priority ?? "none") &&
           existing.tags.slice().sort().join("|") === payload.tags.slice().sort().join("|") &&
           (existing.due_date ?? null) === (payload.due_date ?? null);
         const existingSubs = [...existing.subtasks].sort((a, b) => a.id - b.id);
@@ -1009,6 +1041,7 @@ export const localApi = {
         series_id: payload.series_id ?? null,
         recurrence_anchor: payload.recurrence_anchor ?? null,
         recurrence_index: payload.recurrence_index ?? 0,
+        priority: cleanPriority(payload.priority),
         subtasks: payload.subtasks.map((s) => ({ ...s })),
       };
       store.nextTaskId = Math.max(store.nextTaskId, payload.id + 1);

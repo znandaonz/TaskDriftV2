@@ -17,6 +17,7 @@ function snapshot(task: Awaited<ReturnType<typeof localApi.getTasks>>[number]) {
     series_id: task.series_id,
     recurrence_anchor: task.recurrence_anchor,
     recurrence_index: task.recurrence_index ?? 0,
+    priority: task.priority,
     subtasks: task.subtasks,
     subtask_total: task.subtask_total,
     subtask_done: task.subtask_done,
@@ -41,6 +42,7 @@ describe("localApi recurrence and restore", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -121,5 +123,73 @@ describe("localApi recurrence and restore", () => {
       name: "ApiError",
       status: 409,
     });
+  });
+
+  it("anchors no-due-date recurring tasks at completion, not creation", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T15:00:00Z"));
+    const created = await localApi.createTask({ title: "Daily habit", recurrence: "daily" });
+    expect(created.due_date).toBeNull();
+    expect(created.recurrence_anchor).toBeNull();
+
+    vi.setSystemTime(new Date("2026-01-08T15:00:00Z"));
+    const completed = await localApi.updateTask(created.id, { done: true });
+    expect(completed.next_occurrence?.due_date).toBe("2026-01-09T12:00:00Z");
+  });
+
+  it("does not rebase a recurring series on a same-date due_date update", async () => {
+    const created = await localApi.createTask({
+      title: "Daily",
+      due_date: "2026-01-01T12:00:00Z",
+      recurrence: "daily",
+    });
+    const firstDone = await localApi.updateTask(created.id, { done: true });
+    const nxt = firstDone.next_occurrence!;
+
+    const same = await localApi.updateTask(nxt.id, { due_date: nxt.due_date });
+    expect(same.recurrence_anchor).toBe("2026-01-01T12:00:00Z");
+    expect(same.recurrence_index).toBe(1);
+  });
+
+  it("does not rebase a series when rescheduling a non-head occurrence", async () => {
+    const created = await localApi.createTask({
+      title: "Daily",
+      due_date: "2026-01-01T12:00:00Z",
+      recurrence: "daily",
+    });
+    const firstDone = await localApi.updateTask(created.id, { done: true });
+    const firstNext = firstDone.next_occurrence!;
+    const secondDone = await localApi.updateTask(firstNext.id, { done: true });
+    const secondNext = secondDone.next_occurrence!;
+
+    await localApi.updateTask(firstNext.id, { done: false });
+    const rescheduled = await localApi.updateTask(firstNext.id, {
+      due_date: "2026-01-04T12:00:00Z",
+    });
+    expect(rescheduled.recurrence_anchor).toBe("2026-01-01T12:00:00Z");
+    expect(rescheduled.recurrence_index).toBe(1);
+
+    const tasks = await localApi.getTasks();
+    const later = tasks.find((t) => t.id === secondNext.id)!;
+    expect(later.due_date).toBe("2026-01-03T12:00:00Z");
+  });
+
+  it("updates stale anchors when recomputing future series occurrences", async () => {
+    const created = await localApi.createTask({
+      title: "Daily",
+      due_date: "2026-01-01T12:00:00Z",
+      recurrence: "daily",
+    });
+    const firstNext = (await localApi.updateTask(created.id, { done: true })).next_occurrence!;
+    const secondNext = (await localApi.updateTask(firstNext.id, { done: true })).next_occurrence!;
+    await localApi.updateTask(firstNext.id, { done: false });
+
+    const rescheduled = await localApi.updateTask(secondNext.id, {
+      due_date: "2026-01-10T12:00:00Z",
+    });
+    expect(rescheduled.recurrence_anchor).toBe("2026-01-10T12:00:00Z");
+
+    const completedRebased = await localApi.updateTask(firstNext.id, { done: true });
+    expect(completedRebased.next_occurrence?.due_date).toBe("2026-01-12T12:00:00Z");
   });
 });

@@ -1,4 +1,6 @@
 export type RecurrenceType = "none" | "daily" | "weekly" | "monthly";
+export type PriorityType = "none" | "high" | "medium" | "low";
+export type SortMode = "manual" | "due_date" | "priority";
 
 export interface Subtask {
   id: number;
@@ -37,6 +39,7 @@ export interface Task {
   series_id?: string | null;
   recurrence_anchor?: string | null;
   recurrence_index?: number;
+  priority: PriorityType;
   subtasks: Subtask[];
   subtask_total: number;
   subtask_done: number;
@@ -53,6 +56,7 @@ export interface TaskCreateInput {
   list_id?: number | null;
   recurrence?: RecurrenceType;
   recurrence_interval?: number;
+  priority?: PriorityType;
 }
 
 export interface TaskUpdateInput {
@@ -66,6 +70,7 @@ export interface TaskUpdateInput {
   clear_list_id?: boolean;
   recurrence?: RecurrenceType;
   recurrence_interval?: number;
+  priority?: PriorityType;
 }
 
 export type ViewSelection =

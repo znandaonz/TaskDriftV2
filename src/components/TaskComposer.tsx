@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Calendar, Plus, Repeat } from "lucide-react";
-import type { RecurrenceType, TaskCreateInput, TaskList } from "../types";
+import type { PriorityType, RecurrenceType, TaskCreateInput, TaskList } from "../types";
 import { toDateInputValue, toUtcNoonIsoFromDateInput } from "../utils/dates";
 import { TagInputAutocomplete } from "./TagInputAutocomplete";
 
@@ -26,6 +26,7 @@ export function TaskComposer({
   const [tags, setTags] = useState<string[]>([]);
   const [recurrence, setRecurrence] = useState<RecurrenceType>("none");
   const [interval, setInterval] = useState(1);
+  const [priority, setPriority] = useState<PriorityType>("none");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -55,11 +56,13 @@ export function TaskComposer({
         list_id: listId,
         recurrence,
         recurrence_interval: recurrence === "none" ? 1 : interval,
+        priority,
       });
       setTitle("");
       setTags([]);
       setRecurrence("none");
       setInterval(1);
+      setPriority("none");
       if (!defaultDueDateIso) {
         setDueDateStr("");
       }
@@ -120,7 +123,7 @@ export function TaskComposer({
       )}
 
       {expanded && (
-        <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-[var(--border)] pt-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-3 grid grid-cols-1 gap-2.5 border-t border-[var(--border)] pt-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs text-[var(--text-muted)]">
             <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="sr-only">Due date</span>
@@ -175,6 +178,21 @@ export function TaskComposer({
               />
             )}
           </div>
+
+          <label className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-xs text-[var(--text-muted)]">
+            <span className="shrink-0">Priority</span>
+            <select
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as PriorityType)}
+              aria-label="Task priority"
+              className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[var(--text)] focus:outline-none"
+            >
+              <option value="none">None</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
 
           <div className="sm:col-span-2 lg:col-span-1">
             <TagInputAutocomplete

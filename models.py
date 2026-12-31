@@ -22,6 +22,13 @@ class RecurrenceType(str, enum.Enum):
     monthly = "monthly"
 
 
+class PriorityType(str, enum.Enum):
+    none = "none"
+    high = "high"
+    medium = "medium"
+    low = "low"
+
+
 task_tags = Table(
     "task_tags",
     Base.metadata,
@@ -90,6 +97,7 @@ class Task(Base):
     series_id = Column(String(36), nullable=True, index=True)
     recurrence_anchor = Column(DateTime(timezone=True), nullable=True)
     recurrence_index = Column(Integer, nullable=False, default=0)
+    priority = Column(String(20), nullable=False, default=PriorityType.none.value)
 
     task_list = relationship("TaskList", back_populates="tasks")
     tags_rel = relationship(

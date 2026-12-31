@@ -88,7 +88,7 @@ def prepare_recurrence_task(
 
     if not task.series_id:
         task.series_id = uuid.uuid4().hex
-    if task.recurrence_anchor is None:
+    if task.recurrence_anchor is None and task.due_date is not None:
         task.recurrence_anchor = _anchor_for(task.due_date, today_utc)
     if task.recurrence_index is None:
         task.recurrence_index = 0
@@ -102,8 +102,12 @@ def create_next_occurrence(db: Session, completed_task: models.Task) -> Optional
 
     prepare_recurrence_task(completed_task)
 
+    if completed_task.recurrence_anchor is None:
+        completed_task.recurrence_anchor = _anchor_for(None)
+        completed_task.recurrence_index = 0
+
     next_index = int(completed_task.recurrence_index or 0) + 1
-    anchor = completed_task.recurrence_anchor or _anchor_for(completed_task.due_date)
+    anchor = completed_task.recurrence_anchor
 
     # A retry or a double-toggle must not create a second open occurrence.
     existing = (
@@ -136,6 +140,7 @@ def create_next_occurrence(db: Session, completed_task: models.Task) -> Optional
         series_id=completed_task.series_id,
         recurrence_anchor=anchor,
         recurrence_index=next_index,
+        priority=completed_task.priority or models.PriorityType.none.value,
     )
     next_task.tags_rel = list(completed_task.tags_rel)
 
@@ -174,6 +179,7 @@ def recompute_series_future(db: Session, task: models.Task) -> None:
     for row in future:
         row.recurrence = task.recurrence
         row.recurrence_interval = task.recurrence_interval or 1
+        row.recurrence_anchor = anchor
         row.due_date = occurrence_due_date(
             anchor,
             task.recurrence,

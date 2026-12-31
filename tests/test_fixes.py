@@ -1,5 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+import services.recurrence as recurrence
 from services.recurrence import occurrence_due_date
 
 
@@ -191,3 +192,85 @@ def test_export_returns_tasks_lists_and_tags(client):
     assert any(t["title"] == "Export me" for t in payload["tasks"])
     assert any(l["name"] == "Work" for l in payload["lists"])
     assert any(t["name"] == "export" for t in payload["tags"])
+
+
+def test_no_due_date_recurring_anchors_at_completion(client, monkeypatch):
+    real_datetime = datetime
+
+    class CreatedSevenDaysAgo(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime.now(tz) - timedelta(days=7)
+
+    monkeypatch.setattr(recurrence, "datetime", CreatedSevenDaysAgo)
+    created = client.post(
+        "/tasks",
+        json={"title": "Daily habit", "recurrence": "daily"},
+    ).json()
+    monkeypatch.setattr(recurrence, "datetime", real_datetime)
+
+    assert created["due_date"] is None
+    assert created["recurrence_anchor"] is None
+
+    today_noon = real_datetime.now(timezone.utc).replace(
+        hour=12, minute=0, second=0, microsecond=0
+    )
+    completed = client.put(f"/tasks/{created['id']}", json={"done": True}).json()
+    next_occurrence = completed["next_occurrence"]
+    assert next_occurrence is not None
+    assert next_occurrence["due_date"] == (
+        today_noon + timedelta(days=1)
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_same_due_date_on_recurring_task_does_not_rebase_series(client):
+    created = client.post(
+        "/tasks",
+        json={"title": "Daily", "due_date": "2026-01-01T12:00:00Z", "recurrence": "daily"},
+    ).json()
+    first_done = client.put(f"/tasks/{created['id']}", json={"done": True}).json()
+    nxt = first_done["next_occurrence"]
+
+    same = client.put(f"/tasks/{nxt['id']}", json={"due_date": nxt["due_date"]}).json()
+    assert same["recurrence_anchor"] == "2026-01-01T12:00:00Z"
+    assert same["recurrence_index"] == 1
+
+
+def test_rescheduling_non_head_recurring_occurrence_does_not_rebase_series(client):
+    created = client.post(
+        "/tasks",
+        json={"title": "Daily", "due_date": "2026-01-01T12:00:00Z", "recurrence": "daily"},
+    ).json()
+    first_done = client.put(f"/tasks/{created['id']}", json={"done": True}).json()
+    first_next = first_done["next_occurrence"]
+    second_done = client.put(f"/tasks/{first_next['id']}", json={"done": True}).json()
+    second_next = second_done["next_occurrence"]
+
+    client.put(f"/tasks/{first_next['id']}", json={"done": False})
+    rescheduled = client.put(
+        f"/tasks/{first_next['id']}", json={"due_date": "2026-01-04T12:00:00Z"}
+    ).json()
+    assert rescheduled["recurrence_anchor"] == "2026-01-01T12:00:00Z"
+    assert rescheduled["recurrence_index"] == 1
+
+    open_tasks = client.get("/tasks").json()
+    later = next(t for t in open_tasks if t["id"] == second_next["id"])
+    assert later["due_date"] == "2026-01-03T12:00:00Z"
+
+
+def test_recompute_series_future_updates_stale_anchors(client):
+    created = client.post(
+        "/tasks",
+        json={"title": "Daily", "due_date": "2026-01-01T12:00:00Z", "recurrence": "daily"},
+    ).json()
+    first_next = client.put(f"/tasks/{created['id']}", json={"done": True}).json()["next_occurrence"]
+    second_next = client.put(f"/tasks/{first_next['id']}", json={"done": True}).json()["next_occurrence"]
+    client.put(f"/tasks/{first_next['id']}", json={"done": False})
+
+    rescheduled = client.put(
+        f"/tasks/{second_next['id']}", json={"due_date": "2026-01-10T12:00:00Z"}
+    ).json()
+    assert rescheduled["recurrence_anchor"] == "2026-01-10T12:00:00Z"
+
+    completed_rebased = client.put(f"/tasks/{first_next['id']}", json={"done": True}).json()
+    assert completed_rebased["next_occurrence"]["due_date"] == "2026-01-12T12:00:00Z"

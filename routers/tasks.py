@@ -96,6 +96,7 @@ def create_task(task: schemas.TaskCreate, db: Session = Depends(get_db)):
         list_id=task.list_id,
         recurrence=task.recurrence.value,
         recurrence_interval=task.recurrence_interval,
+        priority=task.priority.value,
     )
     prepare_recurrence_task(new_task)
     sync_task_tags(db, new_task, list(task.tags) if isinstance(task.tags, list) else [])
@@ -146,6 +147,7 @@ def _restore_matches(task: models.Task, payload: schemas.TaskRestore) -> bool:
         or task.list_id != payload.list_id
         or (task.recurrence or models.RecurrenceType.none.value) != payload.recurrence.value
         or (task.recurrence_interval or 1) != payload.recurrence_interval
+        or (task.priority or models.PriorityType.none.value) != payload.priority.value
         or (task.series_id or None) != (payload.series_id or None)
         or int(task.recurrence_index or 0) != int(payload.recurrence_index)
     ):
@@ -195,6 +197,7 @@ def update_task(
             return cached["body"]
 
     was_done = bool(task.done)
+    old_due_date = _normalize_dt(task.due_date)
 
     if update.title is not None:
         task.title = update.title
@@ -220,15 +223,35 @@ def update_task(
         task.recurrence = update.recurrence.value
     if update.recurrence_interval is not None:
         task.recurrence_interval = update.recurrence_interval
+    if update.priority is not None:
+        task.priority = update.priority.value
 
     if update.tags is not None:
         sync_task_tags(db, task, list(update.tags) if isinstance(update.tags, list) else [])
 
-    if (
-        task.done is False
-        and task.recurrence != models.RecurrenceType.none.value
-        and update.due_date is not None
+    due_changed = (
+        update.due_date is not None
         and not update.clear_due_date
+        and _normalize_dt(update.due_date) != old_due_date
+    )
+    has_open_successor = False
+    if due_changed and task.done is False and task.recurrence != models.RecurrenceType.none.value and task.series_id is not None:
+        has_open_successor = (
+            db.query(models.Task.id)
+            .filter(
+                models.Task.series_id == task.series_id,
+                models.Task.id != task.id,
+                models.Task.recurrence_index > (task.recurrence_index or 0),
+                models.Task.done.is_(False),
+            )
+            .first()
+            is not None
+        )
+    if (
+        due_changed
+        and task.done is False
+        and task.recurrence != models.RecurrenceType.none.value
+        and not has_open_successor
     ):
         task.recurrence_anchor = task.due_date
         task.recurrence_index = 0
@@ -290,6 +313,7 @@ def restore_task(payload: schemas.TaskRestore, db: Session = Depends(get_db)):
         series_id=payload.series_id,
         recurrence_anchor=payload.recurrence_anchor,
         recurrence_index=payload.recurrence_index,
+        priority=payload.priority.value,
     )
     sync_task_tags(db, task, list(payload.tags))
     db.add(task)

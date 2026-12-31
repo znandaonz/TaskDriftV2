@@ -17,7 +17,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { TagItem, TaskList, ViewSelection } from "../types";
+import type { TagItem, Task, TaskList, ViewSelection } from "../types";
+
+const TASK_DRAG_TYPE = "application/x-drift-task";
 
 export const LIST_COLOR_SWATCHES = [
   "#0d9488",
@@ -51,6 +53,8 @@ interface SidebarProps {
   onUpdateList: (listId: number, patch: { name?: string; color?: string }) => Promise<unknown>;
   onRequestDeleteList: (list: TaskList) => void;
   onReorderLists: (order: number[]) => Promise<unknown>;
+  draggingTask: Task | null;
+  onDropTaskOnList: (listId: number | null) => void;
 }
 
 interface ListRowProps {
@@ -58,6 +62,11 @@ interface ListRowProps {
   selected: boolean;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  dragActive: boolean;
+  dragOver: boolean;
+  onDragOver: (e: React.DragEvent) => void;
+  onDragLeave: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
   onSelect: () => void;
   onRename: (name: string) => void;
   onDelete: () => void;
@@ -70,6 +79,11 @@ function SidebarListRow({
   selected,
   canMoveUp,
   canMoveDown,
+  dragActive,
+  dragOver,
+  onDragOver,
+  onDragLeave,
+  onDrop,
   onSelect,
   onRename,
   onDelete,
@@ -95,7 +109,16 @@ function SidebarListRow({
       value={list}
       dragListener={false}
       dragControls={dragControls}
-      className="group flex items-center gap-1 rounded-lg"
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      className={`group flex items-center gap-1 rounded-lg transition-colors ${
+        dragOver
+          ? "bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]"
+          : dragActive
+            ? "ring-1 ring-[var(--accent)]/50"
+            : ""
+      }`}
     >
       <button
         type="button"
@@ -210,8 +233,11 @@ export function Sidebar({
   onUpdateList,
   onRequestDeleteList,
   onReorderLists,
+  draggingTask,
+  onDropTaskOnList,
 }: SidebarProps) {
   const prefersReduced = useReducedMotion();
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
   const [creatingList, setCreatingList] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [newListColor, setNewListColor] = useState(LIST_COLOR_SWATCHES[0]);
@@ -233,6 +259,26 @@ export function Sidebar({
     copy.splice(target, 0, item);
     void onReorderLists(copy.map((l) => l.id));
   };
+
+  const dragActive = draggingTask !== null;
+  const dropHandlers = (key: string, listId: number | null) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!dragActive || !Array.from(e.dataTransfer.types ?? []).includes(TASK_DRAG_TYPE)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dragOverTarget !== key) setDragOverTarget(key);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+      if (dragOverTarget === key) setDragOverTarget(null);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!dragActive || !Array.from(e.dataTransfer.types ?? []).includes(TASK_DRAG_TYPE)) return;
+      e.preventDefault();
+      setDragOverTarget(null);
+      onDropTaskOnList(listId);
+    },
+  });
 
   const smartItems = [
     { id: "today" as const, label: "Today", icon: Sun, count: smartCounts.today },
@@ -321,15 +367,20 @@ export function Sidebar({
 
         <button
           type="button"
+          {...dropHandlers("inbox", null)}
           onClick={() => {
             onSelectView({ kind: "inbox" });
             onCloseMobile();
           }}
           aria-current={selection.kind === "inbox" ? "page" : undefined}
           className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors ${
-            selection.kind === "inbox"
-              ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
-              : "text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+            dragOverTarget === "inbox" && dragActive
+              ? "bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]"
+              : selection.kind === "inbox"
+                ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                : dragActive
+                  ? "ring-1 ring-[var(--accent)]/50"
+                  : "text-[var(--text)] hover:bg-[var(--surface-subtle)]"
           }`}
         >
           <span className="flex items-center gap-2.5">
@@ -353,6 +404,9 @@ export function Sidebar({
                 selected={selection.kind === "list" && selection.listId === list.id}
                 canMoveUp={idx > 0}
                 canMoveDown={idx < lists.length - 1}
+                dragActive={dragActive}
+                dragOver={dragOverTarget === `list:${list.id}` && dragActive}
+                {...dropHandlers(`list:${list.id}`, list.id)}
                 onSelect={() => {
                   onSelectView({ kind: "list", listId: list.id });
                   onCloseMobile();

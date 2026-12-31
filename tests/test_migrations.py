@@ -82,3 +82,23 @@ def test_legacy_comma_tags_migrate_and_series_anchor_backfills(tmp_path):
         ).fetchone()
         assert row[0] is not None
         assert row[1] == 0
+
+
+def test_priority_migration_defaults_existing_rows_to_none(tmp_path):
+    database = tmp_path / "priority.db"
+    alembic(tmp_path, database, "0003_series_idempotency")
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO tasks (title, done, created_at, position) VALUES (?, ?, ?, ?)",
+            ("Existing task", 0, "2026-01-01 12:00:00+00:00", 0),
+        )
+        conn.commit()
+
+    alembic(tmp_path, database, "head")
+    with sqlite3.connect(database) as conn:
+        assert conn.execute("SELECT priority FROM tasks").fetchall() == [("none",)]
+
+    alembic(tmp_path, database, "0003_series_idempotency", command="downgrade")
+    with sqlite3.connect(database) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
+        assert "priority" not in columns

@@ -4,7 +4,7 @@ from typing import Annotated, Optional, Union
 
 from pydantic import BaseModel, BeforeValidator, Field, PlainSerializer, field_validator
 
-from models import RecurrenceType
+from models import PriorityType, RecurrenceType
 
 DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -174,6 +174,7 @@ class TaskCreate(BaseModel):
     list_id: Optional[int] = None
     recurrence: RecurrenceType = RecurrenceType.none
     recurrence_interval: int = Field(default=1, ge=1, le=365)
+    priority: PriorityType = PriorityType.none
 
     @field_validator("title")
     @classmethod
@@ -195,6 +196,7 @@ class TaskUpdate(BaseModel):
     list_id: Optional[int] = None
     recurrence: Optional[RecurrenceType] = None
     recurrence_interval: Optional[int] = Field(default=None, ge=1, le=365)
+    priority: Optional[PriorityType] = None
     clear_due_date: bool = False
     clear_list_id: bool = False
 
@@ -235,6 +237,7 @@ class TaskRestore(BaseModel):
     series_id: Optional[str] = None
     recurrence_anchor: Optional[UTCDateTime] = None
     recurrence_index: int = Field(default=0, ge=0)
+    priority: PriorityType = PriorityType.none
     subtasks: list[SubtaskRestore] = Field(default_factory=list)
 
 
@@ -257,6 +260,7 @@ class TaskOut(BaseModel):
     series_id: Optional[str] = None
     recurrence_anchor: Optional[UTCDateTime] = None
     recurrence_index: int = 0
+    priority: PriorityType = PriorityType.none
     subtasks: list[SubtaskOut] = Field(default_factory=list)
     subtask_total: int = 0
     subtask_done: int = 0

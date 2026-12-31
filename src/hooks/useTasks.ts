@@ -113,6 +113,7 @@ export function useTasks() {
         list_id: input.list_id ?? null,
         recurrence: input.recurrence ?? "none",
         recurrence_interval: input.recurrence_interval ?? 1,
+        priority: input.priority ?? "none",
         subtasks: [],
         subtask_total: 0,
         subtask_done: 0,
@@ -195,6 +196,7 @@ export function useTasks() {
           patch.recurrence_interval !== undefined
             ? patch.recurrence_interval
             : target.recurrence_interval,
+        priority: patch.priority !== undefined ? patch.priority : target.priority,
       };
 
       const optimisticTasks = snapshot.map((t) => (t.id === taskId ? optimisticTask : t));
@@ -261,6 +263,7 @@ export function useTasks() {
         series_id: target.series_id,
         recurrence_anchor: target.recurrence_anchor,
         recurrence_index: target.recurrence_index ?? 0,
+        priority: target.priority,
         subtasks: target.subtasks,
         subtask_total: target.subtask_total,
         subtask_done: target.subtask_done,

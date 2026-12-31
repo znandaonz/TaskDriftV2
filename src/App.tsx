@@ -27,7 +27,8 @@ import { ToastStack } from "./components/ToastStack";
 import { STORAGE_MODE } from "./api";
 import { STORAGE_WARNING_EVENT } from "./localApi";
 import { useTasks } from "./hooks/useTasks";
-import type { Task, TaskList, ViewSelection } from "./types";
+import type { SortMode, Task, TaskList, ViewSelection } from "./types";
+import { sortTasks } from "./utils/sort";
 import {
   formatUpcomingDayHeader,
   getUpcoming7Days,
@@ -41,7 +42,12 @@ import {
 
 function getInitialDarkMode(): boolean {
   if (typeof window === "undefined") return false;
-  const saved = window.localStorage.getItem("drift-theme");
+  let saved: string | null = null;
+  try {
+    saved = window.localStorage.getItem("drift-theme");
+  } catch {
+    saved = null;
+  }
   if (saved === "dark") return true;
   if (saved === "light") return false;
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
@@ -103,10 +109,12 @@ export default function App() {
   const [selection, setSelection] = useState<ViewSelection>({ kind: "smart", id: "today" });
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortMode, setSortMode] = useState<SortMode>("manual");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [listToDelete, setListToDelete] = useState<TaskList | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draggingTask, setDraggingTask] = useState<Task | null>(null);
 
   useEffect(() => {
     const handleStorageWarning = (event: Event) => {
@@ -119,7 +127,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
-    window.localStorage.setItem("drift-theme", darkMode ? "dark" : "light");
+    try {
+      window.localStorage.setItem("drift-theme", darkMode ? "dark" : "light");
+    } catch {
+      return;
+    }
   }, [darkMode]);
 
   const availableTagNames = useMemo(() => tags.map((t) => t.name), [tags]);
@@ -147,8 +159,8 @@ export default function App() {
   }, [tasks]);
 
   const filteredTasks = useMemo(
-    () => tasks.filter((t) => matchesSearchAndTag(t, searchQuery, activeTag)),
-    [tasks, searchQuery, activeTag],
+    () => sortTasks(tasks.filter((t) => matchesSearchAndTag(t, searchQuery, activeTag)), sortMode),
+    [tasks, searchQuery, activeTag, sortMode],
   );
 
   const selectedListObj = useMemo(() => {
@@ -257,6 +269,17 @@ export default function App() {
   const defaultComposerDueDate =
     selection.kind === "smart" && selection.id === "today" ? todayDateIso : null;
 
+  const handleDropTaskOnList = (targetListId: number | null) => {
+    const task = draggingTask;
+    setDraggingTask(null);
+    if (!task || task.list_id === targetListId) return;
+    if (targetListId !== null && !lists.some((l) => l.id === targetListId)) return;
+    void updateTask(
+      task.id,
+      targetListId === null ? { clear_list_id: true } : { list_id: targetListId },
+    );
+  };
+
   const moveTaskInList = (subset: Task[], index: number, direction: -1 | 1) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= subset.length) return;
@@ -267,7 +290,8 @@ export default function App() {
   };
 
   const renderTaskList = (subset: Task[], allowReorder: boolean) => {
-    if (allowReorder) {
+    const canReorder = allowReorder && sortMode === "manual";
+    if (canReorder) {
       return (
         <Reorder.Group
           axis="y"
@@ -283,9 +307,9 @@ export default function App() {
                 lists={lists}
                 availableTags={availableTagNames}
                 activeTagFilter={activeTag}
-                reorderable
-                canMoveUp={idx > 0}
-                canMoveDown={idx < subset.length - 1}
+                reorderable={canReorder}
+                canMoveUp={canReorder && idx > 0}
+                canMoveDown={canReorder && idx < subset.length - 1}
                 onMoveUp={() => moveTaskInList(subset, idx, -1)}
                 onMoveDown={() => moveTaskInList(subset, idx, 1)}
                 onFilterTag={(tag) => setActiveTag((prev) => (prev === tag ? null : tag))}
@@ -295,6 +319,8 @@ export default function App() {
                 onUpdateSubtask={updateSubtask}
                 onDeleteSubtask={deleteSubtask}
                 onReorderSubtasks={reorderSubtasks}
+                onDragTaskStart={setDraggingTask}
+                onDragTaskEnd={() => setDraggingTask(null)}
               />
             ))}
           </AnimatePresence>
@@ -319,6 +345,8 @@ export default function App() {
               onUpdateSubtask={updateSubtask}
               onDeleteSubtask={deleteSubtask}
               onReorderSubtasks={reorderSubtasks}
+              onDragTaskStart={setDraggingTask}
+              onDragTaskEnd={() => setDraggingTask(null)}
             />
           ))}
         </AnimatePresence>
@@ -369,6 +397,8 @@ export default function App() {
           onUpdateSubtask={updateSubtask}
           onDeleteSubtask={deleteSubtask}
           onReorderSubtasks={reorderSubtasks}
+          onDragTaskStart={setDraggingTask}
+          onDragTaskEnd={() => setDraggingTask(null)}
         />
       );
     }
@@ -575,6 +605,8 @@ export default function App() {
           onUpdateList={updateList}
           onRequestDeleteList={setListToDelete}
           onReorderLists={reorderLists}
+          draggingTask={draggingTask}
+          onDropTaskOnList={handleDropTaskOnList}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -642,6 +674,20 @@ export default function App() {
                     </button>
                   )}
                 </div>
+
+                <label className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs text-[var(--text-muted)]">
+                  <span className="sr-only">Sort tasks</span>
+                  <select
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    aria-label="Sort tasks"
+                    className="bg-transparent text-xs font-medium text-[var(--text)] focus:outline-none"
+                  >
+                    <option value="manual">Manual</option>
+                    <option value="due_date">Due date</option>
+                    <option value="priority">Priority</option>
+                  </select>
+                </label>
 
                 {STORAGE_MODE === "local" && (
                   <button

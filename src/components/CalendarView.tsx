@@ -35,6 +35,8 @@ interface CalendarViewProps {
   ) => Promise<unknown>;
   onDeleteSubtask: (taskId: number, subtaskId: number) => Promise<unknown>;
   onReorderSubtasks: (taskId: number, order: number[]) => Promise<unknown>;
+  onDragTaskStart?: (task: Task) => void;
+  onDragTaskEnd?: () => void;
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -52,6 +54,8 @@ export function CalendarView({
   onUpdateSubtask,
   onDeleteSubtask,
   onReorderSubtasks,
+  onDragTaskStart,
+  onDragTaskEnd,
 }: CalendarViewProps) {
   const [currentMonth, setCurrentMonth] = useState(() => startOfMonth(new Date()));
   const [selectedDay, setSelectedDay] = useState<Date>(() => new Date());
@@ -313,6 +317,8 @@ export function CalendarView({
                   onUpdateSubtask={onUpdateSubtask}
                   onDeleteSubtask={onDeleteSubtask}
                   onReorderSubtasks={onReorderSubtasks}
+                  onDragTaskStart={onDragTaskStart}
+                  onDragTaskEnd={onDragTaskEnd}
                 />
               </div>
             ))}

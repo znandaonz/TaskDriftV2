@@ -7,13 +7,15 @@ import {
   Check,
   ChevronDown,
   FileText,
+  Flag,
+  FolderInput,
   GripVertical,
   Hash,
   Plus,
   Trash2,
   X,
 } from "lucide-react";
-import type { Subtask, Task, TaskList, TaskUpdateInput } from "../types";
+import type { PriorityType, Subtask, Task, TaskList, TaskUpdateInput } from "../types";
 import {
   formatDueBadge,
   isTaskOverdue,
@@ -44,7 +46,16 @@ interface TaskItemProps {
   ) => Promise<unknown>;
   onDeleteSubtask: (taskId: number, subtaskId: number) => Promise<unknown>;
   onReorderSubtasks: (taskId: number, order: number[]) => Promise<unknown>;
+  onDragTaskStart?: (task: Task) => void;
+  onDragTaskEnd?: () => void;
 }
+
+const PRIORITY_LABELS: Record<PriorityType, string> = {
+  none: "",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
 
 interface SubtaskRowProps {
   subtask: Subtask;
@@ -199,6 +210,8 @@ export function TaskItem({
   onUpdateSubtask,
   onDeleteSubtask,
   onReorderSubtasks,
+  onDragTaskStart,
+  onDragTaskEnd,
 }: TaskItemProps) {
   const prefersReduced = useReducedMotion();
   const dragControls = useDragControls();
@@ -557,6 +570,24 @@ export function TaskItem({
 
                   <button
                     type="button"
+                    draggable
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDragStart={(e) => {
+                      e.dataTransfer?.setData("application/x-drift-task", String(task.id));
+                      e.dataTransfer?.setData("text/plain", String(task.id));
+                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                      onDragTaskStart?.(task);
+                    }}
+                    onDragEnd={() => onDragTaskEnd?.()}
+                    aria-label={`Drag "${task.title}" to a list`}
+                    title="Drag to a list in the sidebar"
+                    className="hidden cursor-grab rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)] active:cursor-grabbing lg:inline-flex"
+                  >
+                    <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => void onDelete(task.id)}
                     aria-label={`Delete ${task.title}`}
                     className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
@@ -643,6 +674,21 @@ export function TaskItem({
                   >
                     <FileText className="h-3 w-3" aria-hidden="true" />
                   </button>
+                )}
+
+                {task.priority !== "none" && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                      task.priority === "high"
+                        ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                        : task.priority === "medium"
+                          ? "bg-[var(--warning)]/15 text-[var(--warning)]"
+                          : "bg-[var(--surface-subtle)] text-[var(--text-muted)]"
+                    }`}
+                  >
+                    <Flag className="h-2.5 w-2.5" aria-hidden="true" />
+                    <span>{PRIORITY_LABELS[task.priority]} priority</span>
+                  </span>
                 )}
 
                 {taskList && (
@@ -824,7 +870,7 @@ export function TaskItem({
                 </div>
 
                 {/* List + Tags */}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                   <div>
                     <label
                       htmlFor={`list-select-${task.id}`}
@@ -851,6 +897,28 @@ export function TaskItem({
                           {l.name}
                         </option>
                       ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`priority-select-${task.id}`}
+                      className="mb-1 block text-xs font-medium text-[var(--text-muted)]"
+                    >
+                      Priority
+                    </label>
+                    <select
+                      id={`priority-select-${task.id}`}
+                      value={task.priority}
+                      onChange={(e) =>
+                        void onUpdate(task.id, { priority: e.target.value as PriorityType })
+                      }
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="none">None</option>
+                      <option value="high">High</option>
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
                     </select>
                   </div>
 
